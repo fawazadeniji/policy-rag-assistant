@@ -1,0 +1,55 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Environment variables & secrets
+.env
+.env.*
+!.env.example
+
+# Packaging / distribution
+build/
+dist/
+*.egg-info/
+.eggs/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local vector store, embeddings cache & model artifacts
+*.faiss
+*.pkl
+*.index
+chroma_db/
+.chroma/
+storage/
+vector_store/
+models/
+.cache/
+
+# Generated evaluation reports & temporary logs
+reports/*.json
+reports/*.md
+*.log
+
+# IDE & OS files
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+
+# --- IGNORE ---
+API_CONTRACT.md
+Project Brief.md
