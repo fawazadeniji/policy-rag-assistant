@@ -4,4 +4,32 @@ version = "0.1.0"
 description = "Add your description here"
 readme = "README.md"
 requires-python = ">=3.10"
-dependencies = []
+dependencies = [
+    "fastapi>=0.162.5",
+    "langchain>=1.4.10",
+    "langchain-community>=0.4.2",
+    "langchain-openai>=1.7.4",
+    "langchain-text-splitters>=1.1.3",
+    "openai>=3.65.0",
+    "python-dotenv>=1.2.4",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[build-system]
+requires = ["setuptools>=69", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["policy_rag*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
