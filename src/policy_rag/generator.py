@@ -26,9 +26,8 @@ class AnswerGenerator:
         if not docs:
             return REFUSAL_TEXT
 
-        context = self._build_context(docs)
-
         if self.chain is not None:
+            context = self._build_context(docs)
             text = self.chain.invoke({"question": question, "context": context}).strip()
             if text:
                 return text
@@ -37,8 +36,7 @@ class AnswerGenerator:
         source_quotes = (
             preferred_quotes if preferred_quotes else [doc.page_content for doc in docs]
         )
-        quotes = [self._clean(q) for q in source_quotes if q]
-        quotes = [q for q in quotes if q]
+        quotes = [cleaned for q in source_quotes if q and (cleaned := self._clean(q))]
         if not quotes:
             return REFUSAL_TEXT
         return " ".join(dict.fromkeys(quotes))
@@ -55,14 +53,12 @@ class AnswerGenerator:
                 azure_deployment=self.settings.azure_openai_deployment_name,
                 temperature=0,
             )
-        elif self.settings.llm_provider == "openai":
+        else:
             llm = ChatOpenAI(
                 api_key=self.settings.openai_api_key,
                 model=self.settings.openai_model or "gpt-4o-mini",
                 temperature=0,
             )
-        else:
-            return None
 
         return ANSWER_PROMPT | llm | StrOutputParser()
 
