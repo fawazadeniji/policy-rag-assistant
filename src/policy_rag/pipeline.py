@@ -71,8 +71,7 @@ class PolicyQAPipeline:
             chunk_overlap=self.settings.chunk_overlap,
         )
 
-        embeddings = build_embeddings(self.settings)
-        self.vector_store = PolicyVectorStore(embeddings)
+        self.vector_store = PolicyVectorStore(build_embeddings())
         self.vector_store.index(self.chunked_docs)
         self.generator = AnswerGenerator(self.settings)
 
