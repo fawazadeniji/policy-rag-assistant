@@ -25,15 +25,6 @@ class ErrorResponse(BaseModel):
     error: str
 
 
-class Chunk(BaseModel):
-    chunk_id: str
-    doc_id: str
-    section: str
-    section_title: str
-    text: str
-    source_path: str
-
-
 class RetrievedChunk(BaseModel):
     chunk_id: str
     doc_id: str
