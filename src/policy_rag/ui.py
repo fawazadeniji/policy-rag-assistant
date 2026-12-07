@@ -10,7 +10,7 @@ from typing import Any
 import gradio as gr
 
 from .config import Settings, load_settings, provider_configured
-from .schemas import AskResponse, Citation, QueryResult, RetrievedChunk
+from .schemas import AskResponse, QueryResult, RetrievedChunk
 
 MAX_QUESTION_LENGTH = 1000
 
@@ -139,10 +139,9 @@ def format_citations_markdown(
     retrieved_chunks: list[RetrievedChunk] | None = None,
 ) -> str:
     """Render supporting citations and retrieved chunk context for the inspector panel."""
-    sections: list[str] = []
+    sections: list[str] = ["### Supporting Citations"]
 
     if response.answered and response.citations:
-        sections.append("### Supporting Citations")
         for idx, citation in enumerate(response.citations, start=1):
             label = format_policy_label(citation.doc_id)
             sections.append(
@@ -150,13 +149,11 @@ def format_citations_markdown(
                 f"> {citation.quote}"
             )
     elif not response.answered:
-        sections.append("### Supporting Citations")
         sections.append(
             "_No supporting citations — the assistant refused because the retrieved "
             "policy text did not sufficiently answer this question._"
         )
     else:
-        sections.append("### Supporting Citations")
         sections.append("_No citations returned._")
 
     chunks = retrieved_chunks or []
@@ -253,7 +250,7 @@ class PolicyUIService:
             self._pipeline = self._pipeline_factory(self.settings)
             self._init_error = None
             return self._pipeline
-        except Exception as exc:  # pragma: no cover - exercised via unit tests
+        except Exception as exc:
             self._init_error = _friendly_error_message(exc)
             raise
 
@@ -275,7 +272,7 @@ class PolicyUIService:
         else:
             model_label = "Extractive fallback (`LLM_PROVIDER=none`)"
 
-        policy_count = len(discover_policy_choices(self.settings.policies_dir))
+        policy_count: int | None = None
         section_count: int | None = None
         chunk_count: int | None = None
         if self._pipeline is not None:
@@ -292,6 +289,8 @@ class PolicyUIService:
                     policy_count = len(unique_ids)
             if chunked_docs is not None:
                 chunk_count = len(chunked_docs)
+        if policy_count is None:
+            policy_count = len(discover_policy_choices(self.settings.policies_dir))
 
         return {
             "model": model_label,
@@ -351,7 +350,6 @@ class PolicyUIService:
 
         try:
             pipeline = self._ensure_pipeline()
-            started = time.perf_counter()
             if hasattr(pipeline, "ask_with_details"):
                 result = pipeline.ask_with_details(
                     raw_question,
@@ -359,6 +357,7 @@ class PolicyUIService:
                     doc_ids=doc_filter or None,
                 )
             else:
+                started = time.perf_counter()
                 response = pipeline.ask(raw_question)
                 latency_ms = round((time.perf_counter() - started) * 1000.0, 1)
                 result = QueryResult(
