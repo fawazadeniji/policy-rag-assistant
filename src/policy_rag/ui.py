@@ -268,9 +268,9 @@ class PolicyUIService:
         elif provider == "azure" and provider_configured(self.settings):
             model_label = f"Azure OpenAI (`{self.settings.azure_openai_deployment_name}`)"
         elif provider in {"openai", "azure"}:
-            model_label = f"{provider.capitalize()} configured without full credentials (extractive fallback)"
+            model_label = f"{provider.capitalize()} (missing credentials)"
         else:
-            model_label = "Extractive fallback (`LLM_PROVIDER=none`)"
+            model_label = "Not configured (set `LLM_PROVIDER` to `openai` or `azure`)"
 
         policy_count: int | None = None
         section_count: int | None = None
