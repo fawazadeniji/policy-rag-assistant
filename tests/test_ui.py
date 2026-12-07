@@ -315,12 +315,16 @@ def test_format_citations_markdown_truncates_long_chunk_snippets() -> None:
     assert "Overview" in md
 
 
-def test_pipeline_ask_with_details_respects_top_k_and_doc_filter(monkeypatch) -> None:
+def test_pipeline_ask_with_details_respects_top_k_and_doc_filter() -> None:
     import hashlib
     import math
     import re
 
     from langchain_core.embeddings import Embeddings
+
+    from policy_rag.generator import AnswerGenerator
+    from policy_rag.pipeline import PolicyQAPipeline
+    from policy_rag.schemas import PolicyAnswer
 
     class _LocalEmbeddings(Embeddings):
         def embed_documents(self, texts: list[str]) -> list[list[float]]:
@@ -337,12 +341,39 @@ def test_pipeline_ask_with_details_respects_top_k_and_doc_filter(monkeypatch) ->
             norm = math.sqrt(sum(v * v for v in vec))
             return [v / norm for v in vec] if norm else vec
 
-    import policy_rag.pipeline as pipeline_mod
-
-    monkeypatch.setattr(pipeline_mod, "build_embeddings", lambda: _LocalEmbeddings())
+    class _ContextAwareChain:
+        def invoke(self, payload: dict[str, str]) -> PolicyAnswer:
+            match = re.search(
+                r'<doc doc_id="08_parental_leave_policy" section="([^"]+)">\n([^\n]+)',
+                payload["context"],
+            )
+            if match:
+                section, first_line = match.group(1), match.group(2).strip()
+                return PolicyAnswer(
+                    reasoning="Found parental leave policy excerpt in retrieved context.",
+                    refused=False,
+                    answer=first_line,
+                    citations=[
+                        Citation(
+                            doc_id="08_parental_leave_policy",
+                            section=section,
+                            quote=first_line,
+                        )
+                    ],
+                )
+            return PolicyAnswer(
+                reasoning="Retrieved context does not mention parental leave.",
+                refused=True,
+                answer="The policy documents do not contain information about this.",
+                citations=[],
+            )
 
     settings = load_settings()
-    pipeline = pipeline_mod.PolicyQAPipeline(settings=settings)
+    pipeline = PolicyQAPipeline(
+        settings=settings,
+        embeddings=_LocalEmbeddings(),
+        generator=AnswerGenerator(settings, chain=_ContextAwareChain()),
+    )
 
     result = pipeline.ask_with_details(
         "How much paternity leave do I get?",
@@ -355,7 +386,7 @@ def test_pipeline_ask_with_details_respects_top_k_and_doc_filter(monkeypatch) ->
     assert all(c.doc_id == "08_parental_leave_policy" for c in result.retrieved_chunks)
     assert all(c.doc_id == "08_parental_leave_policy" for c in result.response.citations)
 
-    # Filtering to an unrelated policy document should refuse cleanly.
+    # Filtering to an unrelated policy document should only retrieve from that doc and refuse cleanly.
     unrelated = pipeline.ask_with_details(
         "How much paternity leave do I get?",
         top_k=2,
@@ -363,3 +394,4 @@ def test_pipeline_ask_with_details_respects_top_k_and_doc_filter(monkeypatch) ->
     )
     assert unrelated.response.answered is False
     assert unrelated.response.citations == []
+    assert all(c.doc_id == "04_business_travel_policy" for c in unrelated.retrieved_chunks)
