@@ -55,7 +55,7 @@ def load_settings() -> Settings:
         top_k=int(os.getenv("TOP_K", "4")),
         chunk_size=int(os.getenv("CHUNK_SIZE", "700")),
         chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "100")),
-        llm_provider=os.getenv("LLM_PROVIDER", "none").lower().strip(),
+        llm_provider=os.getenv("LLM_PROVIDER", "azure").lower().strip(),
         openai_api_key=os.getenv("OPENAI_API_KEY"),
         openai_model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
         azure_openai_api_key=os.getenv("AZURE_OPENAI_API_KEY"),
