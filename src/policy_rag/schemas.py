@@ -34,6 +34,21 @@ class Chunk(BaseModel):
     source_path: str
 
 
+class RetrievedChunk(BaseModel):
+    chunk_id: str
+    doc_id: str
+    section: str
+    section_title: str = ""
+    score: float
+    text: str
+
+
+class QueryResult(BaseModel):
+    response: AskResponse
+    retrieved_chunks: list[RetrievedChunk] = []
+    latency_ms: float = 0.0
+
+
 class EvalRecord(BaseModel):
     id: str
     question: str

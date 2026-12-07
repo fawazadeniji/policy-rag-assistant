@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+import time
 from pathlib import Path
 
 from langchain_core.documents import Document
@@ -9,7 +10,7 @@ from .config import Settings, load_settings
 from .embeddings import build_embeddings
 from .generator import REFUSAL_TEXT, AnswerGenerator
 from .ingest import chunk_documents, extract_quote_from_document, load_policy_documents
-from .schemas import AskResponse, Citation
+from .schemas import AskResponse, Citation, QueryResult, RetrievedChunk
 from .vector_store import PolicyVectorStore
 
 STOPWORDS = {
@@ -75,16 +76,69 @@ class PolicyQAPipeline:
         self.vector_store.index(self.chunked_docs)
         self.generator = AnswerGenerator(self.settings)
 
-    def ask(self, question: str) -> AskResponse:
+    def list_policy_ids(self) -> list[str]:
+        return sorted(
+            {
+                str(doc.metadata.get("doc_id", ""))
+                for doc in self.raw_docs
+                if doc.metadata.get("doc_id")
+            }
+        )
+
+    def ask(
+        self,
+        question: str,
+        *,
+        top_k: int | None = None,
+        doc_ids: list[str] | None = None,
+    ) -> AskResponse:
+        return self.ask_with_details(
+            question,
+            top_k=top_k,
+            doc_ids=doc_ids,
+        ).response
+
+    def ask_with_details(
+        self,
+        question: str,
+        *,
+        top_k: int | None = None,
+        doc_ids: list[str] | None = None,
+    ) -> QueryResult:
+        started = time.perf_counter()
+        effective_top_k = max(1, int(top_k)) if top_k is not None else self.settings.top_k
+        allowed_doc_ids = {d.strip() for d in doc_ids if d and d.strip()} if doc_ids else None
+
+        def _result(
+            response: AskResponse,
+            pairs: list[tuple[Document, float]] | None = None,
+        ) -> QueryResult:
+            latency_ms = round((time.perf_counter() - started) * 1000.0, 1)
+            return QueryResult(
+                response=response,
+                retrieved_chunks=self._to_retrieved_chunks(pairs or []),
+                latency_ms=latency_ms,
+            )
+
         stripped = question.strip()
         if not stripped:
-            return self._refusal(question)
+            return _result(self._refusal(question))
 
-        retrieved = self.vector_store.search(
-            question, k=max(self.settings.top_k * 4, 8)
+        search_k = (
+            max(len(self.chunked_docs), effective_top_k)
+            if allowed_doc_ids
+            else max(effective_top_k * 4, 8)
         )
+        retrieved = self.vector_store.search(question, k=search_k)
+        if allowed_doc_ids:
+            retrieved = [
+                (doc, score)
+                for doc, score in retrieved
+                if str(doc.metadata.get("doc_id", "")) in allowed_doc_ids
+            ]
+
         if not retrieved:
-            return self._refusal(question)
+            return _result(self._refusal(question))
 
         reranked = sorted(
             retrieved,
@@ -101,22 +155,24 @@ class PolicyQAPipeline:
             self.settings.score_threshold,
             self.min_relevance_score,
         ):
-            return self._refusal(question)
+            return _result(self._refusal(question), reranked[:effective_top_k])
 
-        selected_docs = [
-            doc
-            for doc, _score in reranked
+        selected_pairs = [
+            (doc, score)
+            for doc, score in reranked
             if self._overlap_count(question, doc.page_content) > 0
-        ][: self.settings.top_k]
+        ][:effective_top_k]
 
-        if not selected_docs:
-            return self._refusal(question)
+        if not selected_pairs:
+            return _result(self._refusal(question), reranked[:effective_top_k])
+
+        selected_docs = [doc for doc, _score in selected_pairs]
 
         citations = self._build_citations(question, selected_docs)
         if not citations:
-            return self._refusal(question)
+            return _result(self._refusal(question), selected_pairs)
         if not self._supported_by_citations(question, citations):
-            return self._refusal(question)
+            return _result(self._refusal(question), selected_pairs)
 
         answer = self.generator.generate(
             question,
@@ -124,17 +180,38 @@ class PolicyQAPipeline:
             preferred_quotes=[c.quote for c in citations],
         )
         if not answer or answer.strip() == REFUSAL_TEXT:
-            return self._refusal(question)
+            return _result(self._refusal(question), selected_pairs)
 
         if self._answer_unrelated(answer, citations):
-            return self._refusal(question)
+            return _result(self._refusal(question), selected_pairs)
 
-        return AskResponse(
-            question=question,
-            answered=True,
-            answer=answer.strip(),
-            citations=citations,
+        return _result(
+            AskResponse(
+                question=question,
+                answered=True,
+                answer=answer.strip(),
+                citations=citations,
+            ),
+            selected_pairs,
         )
+
+    def _to_retrieved_chunks(
+        self,
+        pairs: list[tuple[Document, float]],
+    ) -> list[RetrievedChunk]:
+        chunks: list[RetrievedChunk] = []
+        for doc, score in pairs:
+            chunks.append(
+                RetrievedChunk(
+                    chunk_id=str(doc.metadata.get("chunk_id", "")),
+                    doc_id=str(doc.metadata.get("doc_id", "")),
+                    section=str(doc.metadata.get("section", "")),
+                    section_title=str(doc.metadata.get("section_title", "")),
+                    score=float(score),
+                    text=doc.page_content.strip(),
+                )
+            )
+        return chunks
 
     def _refusal(self, question: str) -> AskResponse:
         return AskResponse(
