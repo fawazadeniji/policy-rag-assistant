@@ -2,12 +2,20 @@ from __future__ import annotations
 
 from typing import Any
 
-from .schemas import AskRequest, AskResponse, Citation, QueryResult, RetrievedChunk
+from .schemas import (
+    AskRequest,
+    AskResponse,
+    Citation,
+    PolicyAnswer,
+    QueryResult,
+    RetrievedChunk,
+)
 
 __all__ = [
     "AskRequest",
     "AskResponse",
     "Citation",
+    "PolicyAnswer",
     "PolicyQAPipeline",
     "QueryResult",
     "RetrievedChunk",

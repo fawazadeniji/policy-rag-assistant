@@ -1,47 +1,45 @@
 from __future__ import annotations
 
-import re
+from typing import Any
 
 from langchain_core.documents import Document
-from langchain_core.output_parsers import StrOutputParser
 from langchain_openai import AzureChatOpenAI, ChatOpenAI
 
 from .config import Settings, provider_configured
 from .prompts import ANSWER_PROMPT
+from .schemas import PolicyAnswer
 
 REFUSAL_TEXT = "The policy documents do not contain information about this."
 
 
 class AnswerGenerator:
-    def __init__(self, settings: Settings) -> None:
+    def __init__(self, settings: Settings, *, chain: Any | None = None) -> None:
         self.settings = settings
-        self.chain = self._build_chain()
+        self.chain = chain if chain is not None else self._build_chain()
 
-    def generate(
-        self,
-        question: str,
-        docs: list[Document],
-        preferred_quotes: list[str] | None = None,
-    ) -> str:
+    def generate(self, question: str, docs: list[Document]) -> PolicyAnswer:
         if not docs:
-            return REFUSAL_TEXT
+            return PolicyAnswer(
+                reasoning="No policy documents were retrieved.",
+                refused=True,
+                answer=REFUSAL_TEXT,
+                citations=[],
+            )
 
-        if self.chain is not None:
-            context = self._build_context(docs)
-            text = self.chain.invoke({"question": question, "context": context}).strip()
-            if text:
-                return text
+        if self.chain is None:
+            raise RuntimeError(
+                "No LLM provider configured. Set LLM_PROVIDER to 'openai' or "
+                "'azure' with valid credentials in .env."
+            )
 
-        # Fallback extractive response if no model is configured.
-        source_quotes = (
-            preferred_quotes if preferred_quotes else [doc.page_content for doc in docs]
+        result = self.chain.invoke(
+            {"question": question, "context": self._build_context(docs)}
         )
-        quotes = [cleaned for q in source_quotes if q and (cleaned := self._clean(q))]
-        if not quotes:
-            return REFUSAL_TEXT
-        return " ".join(dict.fromkeys(quotes))
+        if isinstance(result, PolicyAnswer):
+            return result
+        return PolicyAnswer.model_validate(result)
 
-    def _build_chain(self):
+    def _build_chain(self) -> Any | None:
         if not provider_configured(self.settings):
             return None
 
@@ -60,17 +58,14 @@ class AnswerGenerator:
                 temperature=0,
             )
 
-        return ANSWER_PROMPT | llm | StrOutputParser()
+        return ANSWER_PROMPT | llm.with_structured_output(PolicyAnswer)
 
     def _build_context(self, docs: list[Document]) -> str:
-        blocks: list[str] = []
-        for doc in docs:
-            doc_id = doc.metadata.get("doc_id", "unknown")
-            section = doc.metadata.get("section", "?")
-            blocks.append(f"[{doc_id}#{section}]\n{doc.page_content.strip()}")
+        blocks = [
+            f'<doc doc_id="{doc.metadata.get("doc_id", "unknown")}" '
+            f'section="{doc.metadata.get("section", "?")}">\n'
+            f"{doc.page_content.strip()}\n"
+            "</doc>"
+            for doc in docs
+        ]
         return "\n\n".join(blocks)
-
-    def _clean(self, text: str) -> str:
-        cleaned = text.strip().removeprefix("- ")
-        cleaned = re.sub(r"\*\*(.+?)\*\*", r"\1", cleaned)
-        return cleaned

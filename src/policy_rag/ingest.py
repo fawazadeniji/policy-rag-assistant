@@ -52,27 +52,6 @@ def chunk_documents(
     return chunks
 
 
-def extract_quote_from_document(document: Document, question: str) -> str:
-    """Extract the best exact quote line from a document for citation."""
-    question_tokens = _tokens(question)
-    lines = [
-        line.strip() for line in document.page_content.splitlines() if line.strip()
-    ]
-
-    best_line = ""
-    best_score = 0
-    for line in lines:
-        score = len(question_tokens & _tokens(line))
-        if score > best_score:
-            best_score = score
-            best_line = line
-
-    if best_line:
-        return best_line
-
-    return lines[0] if lines else ""
-
-
 def _split_by_top_level_section(text: str) -> list[dict[str, str]]:
     matches = list(SECTION_HEADER_RE.finditer(text))
     sections: list[dict[str, str]] = []
@@ -94,7 +73,3 @@ def _split_by_top_level_section(text: str) -> list[dict[str, str]]:
             }
         )
     return sections
-
-
-def _tokens(text: str) -> set[str]:
-    return set(re.findall(r"[a-zA-Z0-9]+", text.lower()))
