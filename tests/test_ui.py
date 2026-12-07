@@ -319,8 +319,6 @@ def test_pipeline_ask_with_details_respects_top_k_and_doc_filter(monkeypatch) ->
     import hashlib
     import math
     import re
-    import sys
-    import types
 
     from langchain_core.embeddings import Embeddings
 
@@ -339,22 +337,12 @@ def test_pipeline_ask_with_details_respects_top_k_and_doc_filter(monkeypatch) ->
             norm = math.sqrt(sum(v * v for v in vec))
             return [v / norm for v in vec] if norm else vec
 
-    # Provide a stub module only if langchain_huggingface is not yet installed in .venv.
-    if "langchain_huggingface" not in sys.modules:
-        stub = types.ModuleType("langchain_huggingface")
-        stub.HuggingFaceEmbeddings = object  # type: ignore[attr-defined]
-        monkeypatch.setitem(sys.modules, "langchain_huggingface", stub)
-
     import policy_rag.pipeline as pipeline_mod
 
-    monkeypatch.setattr(pipeline_mod, "build_embeddings", lambda _settings: _LocalEmbeddings())
+    monkeypatch.setattr(pipeline_mod, "build_embeddings", lambda: _LocalEmbeddings())
 
     settings = load_settings()
-    pipeline = pipeline_mod.PolicyQAPipeline(
-        policies_dir=settings.policies_dir,
-        min_relevance_score=settings.min_relevance_score,
-        settings=settings,
-    )
+    pipeline = pipeline_mod.PolicyQAPipeline(settings=settings)
 
     result = pipeline.ask_with_details(
         "How much paternity leave do I get?",

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from policy_rag.config import load_settings
-from policy_rag.embeddings import HashEmbeddings
+from policy_rag.embeddings import build_embeddings
 from policy_rag.ingest import chunk_documents, load_policy_documents
 from policy_rag.vector_store import PolicyVectorStore
 
@@ -25,7 +25,7 @@ def test_vector_search_returns_relevant_doc() -> None:
     docs = load_policy_documents(settings.policies_dir)
     chunks = chunk_documents(docs, chunk_size=500, chunk_overlap=80)
 
-    store = PolicyVectorStore(HashEmbeddings(dimension=256))
+    store = PolicyVectorStore(build_embeddings())
     store.index(chunks)
 
     results = store.search("How much paternity leave do I get?", k=3)
