@@ -117,4 +117,4 @@ From the latest run:
 - correct refusals: `1`
 - failures: `3`
 
-Outcome details are in `reports/eval_summary.md` and per-question records in `results.csv`.
+Outcome details are in `reports/eval_summary.md` and per-question records in `reports/results.csv`.
