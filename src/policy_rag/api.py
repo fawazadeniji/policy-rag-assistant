@@ -9,10 +9,7 @@ from .pipeline import PolicyQAPipeline
 from .schemas import AskRequest, AskResponse, ErrorResponse
 
 settings = load_settings()
-pipeline = PolicyQAPipeline(
-    policies_dir=settings.policies_dir,
-    min_relevance_score=settings.min_relevance_score,
-)
+pipeline = PolicyQAPipeline(settings=settings)
 
 app = FastAPI(title="Policy RAG Assistant", version="1.0.0")
 
@@ -45,8 +42,7 @@ async def ask(request: AskRequest):
         )
 
     try:
-        response = pipeline.ask(raw_question)
-        return response
+        return pipeline.ask(raw_question)
     except Exception:
         return JSONResponse(
             status_code=500,

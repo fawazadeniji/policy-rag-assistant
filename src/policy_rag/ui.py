@@ -244,11 +244,7 @@ class PolicyUIService:
     def _default_pipeline_factory(settings: Settings) -> Any:
         from .pipeline import PolicyQAPipeline
 
-        return PolicyQAPipeline(
-            policies_dir=settings.policies_dir,
-            min_relevance_score=settings.min_relevance_score,
-            settings=settings,
-        )
+        return PolicyQAPipeline(settings=settings)
 
     def _ensure_pipeline(self) -> Any:
         if self._pipeline is not None:

@@ -56,14 +56,12 @@ STOPWORDS = {
 class PolicyQAPipeline:
     def __init__(
         self,
-        policies_dir: Path,
-        min_relevance_score: float = 0.2,
+        policies_dir: Path | None = None,
         *,
         settings: Settings | None = None,
     ) -> None:
         self.settings = settings or load_settings()
-        self.policies_dir = policies_dir
-        self.min_relevance_score = min_relevance_score
+        self.policies_dir = policies_dir or self.settings.policies_dir
         self.raw_docs = load_policy_documents(self.policies_dir)
         self.chunked_docs = chunk_documents(
             self.raw_docs,
@@ -119,8 +117,7 @@ class PolicyQAPipeline:
                 latency_ms=latency_ms,
             )
 
-        stripped = question.strip()
-        if not stripped:
+        if not question.strip():
             return _result(self._refusal(question))
 
         search_k = (
@@ -139,38 +136,32 @@ class PolicyQAPipeline:
         if not retrieved:
             return _result(self._refusal(question))
 
-        reranked = sorted(
-            retrieved,
-            key=lambda item: (
-                self._overlap_count(question, item[0].page_content),
-                item[1],
-            ),
-            reverse=True,
-        )
-
-        best_overlap = self._overlap_count(question, reranked[0][0].page_content)
-        best_score = reranked[0][1]
-        if best_overlap == 0 and best_score < max(
-            self.settings.score_threshold,
-            self.min_relevance_score,
-        ):
-            return _result(self._refusal(question), reranked[:effective_top_k])
+        question_tokens = self._tokens(question)
+        scored = [
+            (len(question_tokens & self._tokens(doc.page_content)), score, doc)
+            for doc, score in retrieved
+        ]
+        scored.sort(key=lambda item: (item[0], item[1]), reverse=True)
 
         selected_pairs = [
             (doc, score)
-            for doc, score in reranked
-            if self._overlap_count(question, doc.page_content) > 0
+            for overlap, score, doc in scored
+            if overlap > 0
         ][:effective_top_k]
 
         if not selected_pairs:
-            return _result(self._refusal(question), reranked[:effective_top_k])
+            top_pairs = [
+                (doc, score) for _overlap, score, doc in scored[:effective_top_k]
+            ]
+            return _result(self._refusal(question), top_pairs)
 
         selected_docs = [doc for doc, _score in selected_pairs]
 
         citations = self._build_citations(question, selected_docs)
-        if not citations:
-            return _result(self._refusal(question), selected_pairs)
-        if not self._supported_by_citations(question, citations):
+        citation_tokens = self._citation_tokens(citations)
+        if not citations or not self._supported_by_citations(
+            question_tokens, citation_tokens
+        ):
             return _result(self._refusal(question), selected_pairs)
 
         answer = self.generator.generate(
@@ -178,10 +169,11 @@ class PolicyQAPipeline:
             selected_docs,
             preferred_quotes=[c.quote for c in citations],
         )
-        if not answer or answer.strip() == REFUSAL_TEXT:
-            return _result(self._refusal(question), selected_pairs)
-
-        if self._answer_unrelated(answer, citations):
+        if (
+            not answer
+            or answer.strip() == REFUSAL_TEXT
+            or self._answer_unrelated(answer, citation_tokens)
+        ):
             return _result(self._refusal(question), selected_pairs)
 
         return _result(
@@ -198,19 +190,17 @@ class PolicyQAPipeline:
         self,
         pairs: list[tuple[Document, float]],
     ) -> list[RetrievedChunk]:
-        chunks: list[RetrievedChunk] = []
-        for doc, score in pairs:
-            chunks.append(
-                RetrievedChunk(
-                    chunk_id=str(doc.metadata.get("chunk_id", "")),
-                    doc_id=str(doc.metadata.get("doc_id", "")),
-                    section=str(doc.metadata.get("section", "")),
-                    section_title=str(doc.metadata.get("section_title", "")),
-                    score=float(score),
-                    text=doc.page_content.strip(),
-                )
+        return [
+            RetrievedChunk(
+                chunk_id=str(doc.metadata.get("chunk_id", "")),
+                doc_id=str(doc.metadata.get("doc_id", "")),
+                section=str(doc.metadata.get("section", "")),
+                section_title=str(doc.metadata.get("section_title", "")),
+                score=float(score),
+                text=doc.page_content.strip(),
             )
-        return chunks
+            for doc, score in pairs
+        ]
 
     def _refusal(self, question: str) -> AskResponse:
         return AskResponse(
@@ -225,51 +215,44 @@ class PolicyQAPipeline:
         seen: set[tuple[str, str, str]] = set()
 
         for doc in docs:
+            doc_id = str(doc.metadata.get("doc_id", ""))
+            section = str(doc.metadata.get("section", ""))
+            if not doc_id or not section:
+                continue
+
             quote = extract_quote_from_document(doc, question)
             if not quote:
                 continue
 
-            citation = Citation(
-                doc_id=str(doc.metadata.get("doc_id", "")),
-                section=str(doc.metadata.get("section", "")),
-                quote=quote,
-            )
-            key = (citation.doc_id, citation.section, citation.quote)
-            if citation.doc_id and citation.section and key not in seen:
+            key = (doc_id, section, quote)
+            if key not in seen:
                 seen.add(key)
-                citations.append(citation)
+                citations.append(Citation(doc_id=doc_id, section=section, quote=quote))
 
         return citations
 
-    def _answer_unrelated(self, answer: str, citations: list[Citation]) -> bool:
-        answer_tokens = self._tokens(answer)
-        citation_tokens: set[str] = set()
+    def _citation_tokens(self, citations: list[Citation]) -> set[str]:
+        tokens: set[str] = set()
         for citation in citations:
-            citation_tokens |= self._tokens(citation.quote)
+            tokens |= self._tokens(citation.quote)
+        return tokens
 
+    def _answer_unrelated(self, answer: str, citation_tokens: set[str]) -> bool:
+        answer_tokens = self._tokens(answer)
         if not answer_tokens:
             return True
+        return not (answer_tokens & citation_tokens)
 
-        overlap = len(answer_tokens & citation_tokens)
-        return overlap == 0
-
-    def _supported_by_citations(self, question: str, citations: list[Citation]) -> bool:
-        question_tokens = self._tokens(question)
+    def _supported_by_citations(
+        self, question_tokens: set[str], citation_tokens: set[str]
+    ) -> bool:
         if not question_tokens:
             return False
 
-        citation_tokens: set[str] = set()
-        for citation in citations:
-            citation_tokens |= self._tokens(citation.quote)
-
         overlap = len(question_tokens & citation_tokens)
-        if len(question_tokens) == 1:
-            return overlap >= 1
-        return overlap >= 2
+        required = 1 if len(question_tokens) == 1 else 2
+        return overlap >= required
 
     def _tokens(self, text: str) -> set[str]:
         raw = re.findall(r"[a-zA-Z0-9]+", text.lower())
         return {token for token in raw if token not in STOPWORDS and len(token) > 1}
-
-    def _overlap_count(self, question: str, text: str) -> int:
-        return len(self._tokens(question) & self._tokens(text))

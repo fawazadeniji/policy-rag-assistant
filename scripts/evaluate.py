@@ -51,11 +51,7 @@ def judge_outcome(question: str, answered: bool, citations: str) -> tuple[str, s
 
 def main() -> None:
     settings = load_settings()
-    pipeline = PolicyQAPipeline(
-        policies_dir=settings.policies_dir,
-        min_relevance_score=settings.min_relevance_score,
-        settings=settings,
-    )
+    pipeline = PolicyQAPipeline(settings=settings)
 
     questions = load_questions(settings.eval_questions_path)
     records: list[EvalRecord] = []

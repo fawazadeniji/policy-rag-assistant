@@ -9,19 +9,15 @@ from dotenv import load_dotenv
 
 @dataclass(frozen=True)
 class Settings:
-    api_port: int
     policies_dir: Path
     eval_questions_path: Path
     results_csv_path: Path
     reports_dir: Path
 
     top_k: int
-    score_threshold: float
     chunk_size: int
     chunk_overlap: int
-    embedding_dimension: int
 
-    min_relevance_score: float
     llm_provider: str
 
     openai_api_key: str | None
@@ -48,7 +44,6 @@ def load_settings() -> Settings:
     results_default = project_root / "results.csv"
 
     return Settings(
-        api_port=int(os.getenv("PORT", "8000")),
         policies_dir=Path(os.getenv("POLICIES_DIR", str(policies_default))).resolve(),
         eval_questions_path=Path(
             os.getenv("EVAL_QUESTIONS_PATH", str(eval_default))
@@ -58,11 +53,8 @@ def load_settings() -> Settings:
         ).resolve(),
         reports_dir=Path(os.getenv("REPORTS_DIR", str(reports_default))).resolve(),
         top_k=int(os.getenv("TOP_K", "4")),
-        score_threshold=float(os.getenv("SCORE_THRESHOLD", "0.28")),
         chunk_size=int(os.getenv("CHUNK_SIZE", "700")),
         chunk_overlap=int(os.getenv("CHUNK_OVERLAP", "100")),
-        embedding_dimension=int(os.getenv("EMBEDDING_DIMENSION", "256")),
-        min_relevance_score=float(os.getenv("MIN_RELEVANCE_SCORE", "0.2")),
         llm_provider=os.getenv("LLM_PROVIDER", "none").lower().strip(),
         openai_api_key=os.getenv("OPENAI_API_KEY"),
         openai_model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
